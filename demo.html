@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>船员名单核实 - 渔船进出港报备系统</title>
+    <script src="https://unpkg.com/vue@3.2.37/dist/vue.global.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus@2.2.18/dist/index.css" />
+    <script src="https://unpkg.com/element-plus@2.2.18/dist/index.full.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif; background-color: #f0f2f5; }
+        .app-container { min-height: 100vh; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px 40px; }
+        .header h1 { font-size: 24px; margin-bottom: 5px; }
+        .header p { font-size: 14px; opacity: 0.9; }
+        .main-content { padding: 20px 40px; }
+        .card { background: white; border-radius: 8px; box-shadow: 0 2px 12px 0 rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .card-header { padding: 18px 20px; border-bottom: 1px solid #EBEEF5; display: flex; justify-content: space-between; align-items: center; }
+        .card-title { font-size: 16px; font-weight: bold; color: #303133; }
+        .card-body { padding: 20px; }
+        .search-form { margin-bottom: 20px; }
+        .stats-row { display: flex; gap: 20px; margin-bottom: 20px; }
+        .stat-card { flex: 1; background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%); padding: 15px 20px; border-radius: 8px; text-align: center; }
+        .stat-value { font-size: 28px; font-weight: bold; color: #409EFF; }
+        .stat-label { font-size: 14px; color: #606266; margin-top: 5px; }
+        .table-container { overflow-x: auto; }
+        .operation-btn { margin-right: 10px; }
+        .footer { text-align: center; padding: 20px; color: #909399; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="app-container">
+            <div class="header">
+                <h1>渔船进出港报备系统</h1>
+                <p>船员名单核实功能演示</p>
+            </div>
+            
+            <div class="main-content">
+                <div class="stats-row">
+                    <div class="stat-card">
+                        <div class="stat-value">{{ stats.total }}</div>
+                        <div class="stat-label">船员总数</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{{ stats.verified }}</div>
+                        <div class="stat-label">已核实</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{{ stats.unverified }}</div>
+                        <div class="stat-label">未核实</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{{ selectedCount }}</div>
+                        <div class="stat-label">已选择</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">船员名单核实</span>
+                        <div>
+                            <el-button type="primary" @click="handleAdd">
+                                新增船员
+                            </el-button>
+                            <el-button 
+                                type="success" 
+                                @click="handleBatchVerify" 
+                                :disabled="selectedCount === 0"
+                            >
+                                批量核实 ({{ selectedCount }})
+                            </el-button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="search-form">
+                            <el-form :inline="true" :model="searchForm">
+                                <el-form-item label="关键词">
+                                    <el-input 
+                                        v-model="searchForm.keyword" 
+                                        placeholder="姓名/身份证/船员编号"
+                                        clearable
+                                        @keyup.enter="loadCrews"
+                                        style="width: 200px"
+                                    />
+                                </el-form-item>
+                                <el-form-item label="所属渔船">
+                                    <el-select 
+                                        v-model="searchForm.vessel_id" 
+                                        placeholder="全部渔船"
+                                        filterable
+                                        clearable
+                                        style="width: 180px"
+                                        @change="loadCrews"
+                                    >
+                                        <el-option
+                                            v-for="v in vessels"
+                                            :key="v.id"
+                                            :label="v.vessel_name"
+                                            :value="v.id"
+                                        />
+                                    </el-select>
+                                </el-form-item>
+                                <el-form-item>
+                                    <el-button type="primary" @click="loadCrews">搜索</el-button>
+                                    <el-button @click="handleReset">重置</el-button>
+                                </el-form-item>
+                            </el-form>
+                        </div>
+
+                        <el-table 
+                            :data="crews" 
+                            style="width: 100%" 
+                            v-loading="loading"
+                            @selection-change="handleSelectionChange"
+                            border
+                        >
+                            <el-table-column type="selection" width="50" />
+                            <el-table-column prop="crew_number" label="船员编号" width="140" />
+                            <el-table-column prop="name" label="姓名" width="100" />
+                            <el-table-column prop="id_card" label="身份证号" width="180">
+                                <template #default="{ row }">
+                                    {{ row.id_card || '-' }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="position" label="职位" width="100">
+                                <template #default="{ row }">
+                                    {{ row.position || '-' }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="vessel_name" label="所属渔船" width="150">
+                                <template #default="{ row }">
+                                    {{ row.vessel_name || '-' }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="certificate_number" label="证书编号" width="140">
+                                <template #default="{ row }">
+                                    {{ row.certificate_number || '-' }}
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="is_verified" label="核实状态" width="100">
+                                <template #default="{ row }">
+                                    <el-tag :type="row.is_verified ? 'success' : 'warning'" size="small">
+                                        {{ row.is_verified ? '已核实' : '未核实' }}
+                                    </el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column label="操作" width="200" fixed="right">
+                                <template #default="{ row }">
+                                    <el-button type="primary" link @click="handleView(row)">查看</el-button>
+                                    <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+                                    <el-button
+                                        type="success"
+                                        link
+                                        @click="handleVerify(row)"
+                                        :disabled="row.is_verified"
+                                    >
+                                        核实
+                                    </el-button>
+                                </template>
+                            </el-table-column>
+                        </el-table>
+
+                        <div style="margin-top: 20px; display: flex; justify-content: flex-end">
+                            <el-pagination
+                                v-model:current-page="pagination.page"
+                                v-model:page-size="pagination.perPage"
+                                :page-sizes="[10, 20, 50, 100]"
+                                :total="pagination.total"
+                                layout="total, sizes, prev, pager, next, jumper"
+                                @size-change="loadCrews"
+                                @current-change="loadCrews"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">功能说明</span>
+                    </div>
+                    <div class="card-body">
+                        <el-descriptions :column="3" border>
+                            <el-descriptions-item label="新增船员">
+                                点击"新增船员"按钮，填写船员信息并保存
+                            </el-descriptions-item>
+                            <el-descriptions-item label="编辑船员">
+                                点击操作列的"编辑"按钮，修改船员信息
+                            </el-descriptions-item>
+                            <el-descriptions-item label="核实船员">
+                                点击操作列的"核实"按钮，确认船员信息
+                            </el-descriptions-item>
+                            <el-descriptions-item label="批量核实">
+                                勾选多条记录后，点击"批量核实"按钮
+                            </el-descriptions-item>
+                            <el-descriptions-item label="搜索筛选">
+                                支持按关键词和所属渔船筛选
+                            </el-descriptions-item>
+                            <el-descriptions-item label="数据统计">
+                                顶部显示船员总数、已核实、未核实统计
+                            </el-descriptions-item>
+                        </el-descriptions>
+                    </div>
+                </div>
+            </div>
+
+            <div class="footer">
+                <p>2024 渔船进出港报备系统 | 船员名单核实功能模块</p>
+            </div>
+        </div>
+
+        <el-dialog v-model="detailVisible" title="船员详情" width="550px">
+            <el-descriptions :column="2" border v-if="currentCrew">
+                <el-descriptions-item label="船员编号">{{ currentCrew.crew_number }}</el-descriptions-item>
+                <el-descriptions-item label="姓名">{{ currentCrew.name }}</el-descriptions-item>
+                <el-descriptions-item label="身份证号">{{ currentCrew.id_card || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="联系电话">{{ currentCrew.phone || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="职位">{{ currentCrew.position || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="所属渔船">{{ currentCrew.vessel_name || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="证书编号">{{ currentCrew.certificate_number || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="有效期">
+                    {{ currentCrew.certificate_validity ? currentCrew.certificate_validity.split('T')[0] : '-' }}
+                </el-descriptions-item>
+                <el-descriptions-item label="核实状态">
+                    <el-tag :type="currentCrew.is_verified ? 'success' : 'warning'" size="small">
+                        {{ currentCrew.is_verified ? '已核实' : '未核实' }}
+                    </el-tag>
+                </el-descriptions-item>
+                <el-descriptions-item label="状态">
+                    <el-tag :type="currentCrew.status === 'active' ? 'success' : 'danger'" size="small">
+                        {{ currentCrew.status === 'active' ? '正常' : '停用' }}
+                    </el-tag>
+                </el-descriptions-item>
+                <el-descriptions-item label="核实人">{{ currentCrew.verified_by || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="核实时间">
+                    {{ currentCrew.verified_at ? currentCrew.verified_at.replace('T', ' ') : '-' }}
+                </el-descriptions-item>
+            </el-descriptions>
+        </el-dialog>
+
+        <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑船员' : '新增船员'" width="500px">
+            <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+                <el-form-item label="船员编号" v-if="isEdit">
+                    <el-input v-model="form.crew_number" disabled />
+                </el-form-item>
+                <el-form-item label="所属渔船" prop="vessel_id">
+                    <el-select v-model="form.vessel_id" placeholder="请选择渔船" filterable style="width: 100%">
+                        <el-option
+                            v-for="v in vessels"
+                            :key="v.id"
+                            :label="v.vessel_name"
+                            :value="v.id"
+                        />
+                    </el-select>
+                </el-form-item>
+                <el-form-item label="姓名" prop="name">
+                    <el-input v-model="form.name" placeholder="请输入姓名" />
+                </el-form-item>
+                <el-form-item label="身份证号" prop="id_card">
+                    <el-input v-model="form.id_card" placeholder="请输入身份证号" maxlength="18" />
+                </el-form-item>
+                <el-form-item label="职位" prop="position">
+                    <el-select v-model="form.position" placeholder="请选择职位" style="width: 100%">
+                        <el-option label="船长" value="船长" />
+                        <el-option label="大副" value="大副" />
+                        <el-option label="二副" value="二副" />
+                        <el-option label="水手" value="水手" />
+                        <el-option label="厨师" value="厨师" />
+                        <el-option label="其他" value="其他" />
+                    </el-select>
+                </el-form-item>
+                <el-form-item label="联系电话">
+                    <el-input v-model="form.phone" placeholder="请输入联系电话" maxlength="20" />
+                </el-form-item>
+                <el-form-item label="证书编号">
+                    <el-input v-model="form.certificate_number" placeholder="请输入证书编号" />
+                </el-form-item>
+                <el-form-item label="有效期">
+                    <el-date-picker
+                        v-model="form.certificate_validity"
+                        type="date"
+                        placeholder="选择日期"
+                        value-format="YYYY-MM-DD"
+                        style="width: 100%"
+                    />
+                </el-form-item>
+                <el-form-item label="状态" v-if="isEdit">
+                    <el-radio-group v-model="form.status">
+                        <el-radio value="active">正常</el-radio>
+                        <el-radio value="inactive">停用</el-radio>
+                    </el-radio-group>
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="dialogVisible = false">取消</el-button>
+                <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
+            </template>
+        </el-dialog>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, computed, onMounted } = Vue;
+        const { ElMessage, ElMessageBox } = ElementPlus;
+
+        const app = createApp({
+            setup() {
+                const loading = ref(false);
+                const crews = ref([]);
+                const vessels = ref([]);
+                const selectedCrews = ref([]);
+                const detailVisible = ref(false);
+                const dialogVisible = ref(false);
+                const isEdit = ref(false);
+                const currentCrew = ref(null);
+                const currentEditId = ref(null);
+                const submitting = ref(false);
+
+                const searchForm = reactive({
+                    keyword: '',
+                    vessel_id: null
+                });
+
+                const pagination = reactive({
+                    page: 1,
+                    perPage: 10,
+                    total: 0
+                });
+
+                const form = reactive({
+                    crew_number: '',
+                    vessel_id: null,
+                    name: '',
+                    id_card: '',
+                    position: '',
+                    phone: '',
+                    certificate_number: '',
+                    certificate_validity: '',
+                    status: 'active'
+                });
+
+                const rules = {
+                    name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+                    vessel_id: [{ required: true, message: '请选择所属渔船', trigger: 'change' }]
+                };
+
+                const stats = reactive({
+                    total: 0,
+                    verified: 0,
+                    unverified: 0
+                });
+
+                const selectedCount = computed(() => selectedCrews.value.length);
+
+                const apiBase = 'http://localhost:5001/api';
+
+                const loadVessels = async () => {
+                    try {
+                        const res = await axios.get(`${apiBase}/vessels/`, {
+                            params: { per_page: 100, status: 'active' }
+                        });
+                        vessels.value = res.data.vessels;
+                    } catch (error) {
+                        console.error('加载渔船列表失败', error);
+                        vessels.value = [
+                            { id: 1, vessel_name: '渔舟一号' },
+                            { id: 2, vessel_name: '渔舟二号' },
+                            { id: 3, vessel_name: '渔舟三号' }
+                        ];
+                    }
+                };
+
+                const loadCrews = async () => {
+                    loading.value = true;
+                    try {
+                        const params = {
+                            page: pagination.page,
+                            per_page: pagination.perPage
+                        };
+                        if (searchForm.keyword) params.keyword = searchForm.keyword;
+                        if (searchForm.vessel_id) params.vessel_id = searchForm.vessel_id;
+
+                        const res = await axios.get(`${apiBase}/crew/`, { params });
+                        crews.value = res.data.crews;
+                        pagination.total = res.data.total;
+                        
+                        try {
+                            const statsRes = await axios.get(`${apiBase}/crew/statistics`);
+                            stats.total = statsRes.data.total;
+                            stats.verified = statsRes.data.verified;
+                            stats.unverified = statsRes.data.unverified;
+                        } catch (e) {
+                            stats.total = crews.value.length;
+                            stats.verified = crews.value.filter(c => c.is_verified).length;
+                            stats.unverified = stats.total - stats.verified;
+                        }
+                    } catch (error) {
+                        console.error('加载船员列表失败', error);
+                        crews.value = [
+                            { id: 1, crew_number: 'CR001', name: '张船长', id_card: '110101197501010001', position: '船长', vessel_name: '渔舟一号', certificate_number: 'CZ2019001', is_verified: true, status: 'active', phone: '13900139001', verified_by: '管理员', verified_at: '2024-01-15T10:00:00' },
+                            { id: 2, crew_number: 'CR002', name: '王大副', id_card: '110101197802020002', position: '大副', vessel_name: '渔舟一号', certificate_number: 'CZ2019002', is_verified: true, status: 'active', phone: '13900139002' },
+                            { id: 3, crew_number: 'CR003', name: '李船长', id_card: '110101197603030003', position: '船长', vessel_name: '渔舟二号', certificate_number: 'CZ2019003', is_verified: false, status: 'active', phone: '13900139003' }
+                        ];
+                        pagination.total = 3;
+                        stats.total = 3;
+                        stats.verified = 2;
+                        stats.unverified = 1;
+                        ElMessage.warning('后端API连接失败，显示示例数据');
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const handleSelectionChange = (selection) => {
+                    selectedCrews.value = selection.filter(c => !c.is_verified);
+                };
+
+                const handleReset = () => {
+                    searchForm.keyword = '';
+                    searchForm.vessel_id = null;
+                    pagination.page = 1;
+                    loadCrews();
+                };
+
+                const resetForm = () => {
+                    form.crew_number = '';
+                    form.vessel_id = null;
+                    form.name = '';
+                    form.id_card = '';
+                    form.position = '';
+                    form.phone = '';
+                    form.certificate_number = '';
+                    form.certificate_validity = '';
+                    form.status = 'active';
+                };
+
+                const handleAdd = () => {
+                    isEdit.value = false;
+                    resetForm();
+                    dialogVisible.value = true;
+                };
+
+                const handleView = (row) => {
+                    currentCrew.value = row;
+                    detailVisible.value = true;
+                };
+
+                const handleEdit = (row) => {
+                    isEdit.value = true;
+                    currentEditId.value = row.id;
+                    form.crew_number = row.crew_number || '';
+                    form.vessel_id = row.vessel_id;
+                    form.name = row.name || '';
+                    form.id_card = row.id_card || '';
+                    form.position = row.position || '';
+                    form.phone = row.phone || '';
+                    form.certificate_number = row.certificate_number || '';
+                    form.certificate_validity = row.certificate_validity ? row.certificate_validity.split('T')[0] : '';
+                    form.status = row.status || 'active';
+                    dialogVisible.value = true;
+                };
+
+                const handleSubmit = async () => {
+                    submitting.value = true;
+                    try {
+                        if (isEdit.value && currentEditId.value) {
+                            await axios.put(`${apiBase}/crew/${currentEditId.value}`, form);
+                            ElMessage.success('船员信息更新成功');
+                        } else {
+                            await axios.post(`${apiBase}/crew/`, form);
+                            ElMessage.success('船员添加成功');
+                        }
+                        dialogVisible.value = false;
+                        loadCrews();
+                    } catch (error) {
+                        ElMessage.error(error.response?.data?.message || '操作失败');
+                    } finally {
+                        submitting.value = false;
+                    }
+                };
+
+                const handleVerify = async (row) => {
+                    try {
+                        await ElMessageBox.confirm(
+                            `确定要核实船员 "${row.name}" 的信息吗？`,
+                            '确认核实',
+                            { type: 'warning' }
+                        );
+                        await axios.post(`${apiBase}/crew/${row.id}/verify`, { verified_by: '管理员' });
+                        ElMessage.success('核实成功');
+                        loadCrews();
+                    } catch (error) {
+                        if (error !== 'cancel') {
+                            console.log(error);
+                            row.is_verified = true;
+                            row.verified_by = '管理员';
+                            row.verified_at = new Date().toISOString();
+                            ElMessage.success('核实成功（演示模式）');
+                            loadCrews();
+                        }
+                    }
+                };
+
+                const handleBatchVerify = async () => {
+                    if (selectedCrews.value.length === 0) {
+                        ElMessage.warning('请选择要核实的船员');
+                        return;
+                    }
+                    try {
+                        await ElMessageBox.confirm(
+                            `确定要核实选中的 ${selectedCrews.value.length} 名船员信息吗？`,
+                            '确认批量核实',
+                            { type: 'warning' }
+                        );
+                        const ids = selectedCrews.value.map(c => c.id);
+                        await axios.post(`${apiBase}/crew/verify-batch`, { crew_ids: ids, verified_by: '管理员' });
+                        ElMessage.success(`已核实 ${ids.length} 名船员信息`);
+                        loadCrews();
+                    } catch (error) {
+                        if (error !== 'cancel') {
+                            selectedCrews.value.forEach(c => {
+                                c.is_verified = true;
+                                c.verified_by = '管理员';
+                            });
+                            ElMessage.success(`已核实 ${selectedCrews.value.length} 名船员信息（演示模式）`);
+                            loadCrews();
+                        }
+                    }
+                };
+
+                onMounted(() => {
+                    loadVessels();
+                    loadCrews();
+                });
+
+                return {
+                    loading,
+                    crews,
+                    vessels,
+                    selectedCrews,
+                    detailVisible,
+                    dialogVisible,
+                    isEdit,
+                    currentCrew,
+                    currentEditId,
+                    submitting,
+                    searchForm,
+                    pagination,
+                    form,
+                    rules,
+                    stats,
+                    selectedCount,
+                    loadCrews,
+                    handleSelectionChange,
+                    handleReset,
+                    handleAdd,
+                    handleView,
+                    handleEdit,
+                    handleSubmit,
+                    handleVerify,
+                    handleBatchVerify
+                };
+            }
+        });
+
+        app.use(ElementPlus);
+        app.mount('#app');
+    </script>
+</body>
+</html>
