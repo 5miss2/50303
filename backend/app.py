@@ -1,11 +1,7 @@
-from flask import Flask
-from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
+from flask import Flask, jsonify
 from flask_cors import CORS
 from config import Config
-
-db = SQLAlchemy()
-migrate = Migrate()
+from extensions import db, migrate
 
 def create_app(config_class=Config):
     app = Flask(__name__)
@@ -33,10 +29,10 @@ def create_app(config_class=Config):
 
     @app.route('/')
     def index():
-        return {'message': '渔船进出港报备系统 API 服务运行中'}
+        return jsonify({'message': '渔船进出港报备系统 API 服务运行中'})
 
     return app
 
 if __name__ == '__main__':
     app = create_app()
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=True, host='0.0.0.0', port=5001, use_reloader=False)

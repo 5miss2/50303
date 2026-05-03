@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime, timedelta
-from app import db
+from extensions import db
 from models import Vessel, PortReport, Crew, CatchRegistration, Alert, BerthAssignment
 
 report_stat_bp = Blueprint('statistics', __name__)

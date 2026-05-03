@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime
 import uuid
-from app import db
+from extensions import db
 from models import PortReport, Vessel
 
 report_bp = Blueprint('reports', __name__)

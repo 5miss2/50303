@@ -59,8 +59,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
+            <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
             <el-button
               type="success"
               link
@@ -144,6 +145,65 @@
         <el-button type="primary" @click="handleSubmitAdd" :loading="submitting">确定</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="editDialogVisible" title="编辑船员" width="500px">
+      <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="100px">
+        <el-form-item label="船员编号">
+          <el-input v-model="editForm.crew_number" disabled />
+        </el-form-item>
+        <el-form-item label="所属渔船" prop="vessel_id">
+          <el-select v-model="editForm.vessel_id" placeholder="请选择渔船" filterable style="width: 100%">
+            <el-option
+              v-for="v in vessels"
+              :key="v.id"
+              :label="v.vessel_name"
+              :value="v.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="姓名" prop="name">
+          <el-input v-model="editForm.name" placeholder="请输入姓名" />
+        </el-form-item>
+        <el-form-item label="身份证号" prop="id_card">
+          <el-input v-model="editForm.id_card" placeholder="请输入身份证号" maxlength="18" />
+        </el-form-item>
+        <el-form-item label="职位" prop="position">
+          <el-select v-model="editForm.position" placeholder="请选择职位" style="width: 100%">
+            <el-option label="船长" value="船长" />
+            <el-option label="大副" value="大副" />
+            <el-option label="二副" value="二副" />
+            <el-option label="水手" value="水手" />
+            <el-option label="厨师" value="厨师" />
+            <el-option label="其他" value="其他" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="联系电话">
+          <el-input v-model="editForm.phone" placeholder="请输入联系电话" maxlength="20" />
+        </el-form-item>
+        <el-form-item label="证书编号">
+          <el-input v-model="editForm.certificate_number" placeholder="请输入证书编号" />
+        </el-form-item>
+        <el-form-item label="有效期">
+          <el-date-picker
+            v-model="editForm.certificate_validity"
+            type="date"
+            placeholder="选择日期"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="editForm.status">
+            <el-radio value="active">正常</el-radio>
+            <el-radio value="inactive">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmitEdit" :loading="editing">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -159,6 +219,11 @@ const selectedCrews = ref([])
 const addDialogVisible = ref(false)
 const addFormRef = ref(null)
 const submitting = ref(false)
+
+const editDialogVisible = ref(false)
+const editFormRef = ref(null)
+const editing = ref(false)
+const currentEditId = ref(null)
 
 const searchForm = reactive({
   vessel_id: null
@@ -181,6 +246,23 @@ const addForm = reactive({
 })
 
 const addRules = {
+  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+  vessel_id: [{ required: true, message: '请选择所属渔船', trigger: 'change' }]
+}
+
+const editForm = reactive({
+  crew_number: '',
+  vessel_id: null,
+  name: '',
+  id_card: '',
+  position: '',
+  phone: '',
+  certificate_number: '',
+  certificate_validity: '',
+  status: 'active'
+})
+
+const editRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   vessel_id: [{ required: true, message: '请选择所属渔船', trigger: 'change' }]
 }
@@ -257,6 +339,38 @@ const handleSubmitAdd = async () => {
       ElMessage.error(error.response?.data?.message || '添加失败')
     } finally {
       submitting.value = false
+    }
+  })
+}
+
+const handleEdit = (row) => {
+  currentEditId.value = row.id
+  editForm.crew_number = row.crew_number || ''
+  editForm.vessel_id = row.vessel_id
+  editForm.name = row.name || ''
+  editForm.id_card = row.id_card || ''
+  editForm.position = row.position || ''
+  editForm.phone = row.phone || ''
+  editForm.certificate_number = row.certificate_number || ''
+  editForm.certificate_validity = row.certificate_validity ? row.certificate_validity.split('T')[0] : ''
+  editForm.status = row.status || 'active'
+  editDialogVisible.value = true
+}
+
+const handleSubmitEdit = async () => {
+  if (!editFormRef.value || !currentEditId.value) return
+  await editFormRef.value.validate(async (valid) => {
+    if (!valid) return
+    editing.value = true
+    try {
+      await crewApi.update(currentEditId.value, editForm)
+      ElMessage.success('船员信息更新成功')
+      editDialogVisible.value = false
+      loadCrews()
+    } catch (error) {
+      ElMessage.error(error.response?.data?.message || '更新失败')
+    } finally {
+      editing.value = false
     }
   })
 }

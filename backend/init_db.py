@@ -1,4 +1,5 @@
-from app import create_app, db
+from app import create_app
+from extensions import db
 from models import Vessel, Crew, Berth, User
 from datetime import datetime, date
 import uuid
@@ -8,7 +9,6 @@ def generate_vessel_number():
 
 def init_database():
     app = create_app()
-    
     with app.app_context():
         print('创建数据库表...')
         db.create_all()

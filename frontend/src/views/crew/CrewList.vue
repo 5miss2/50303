@@ -27,8 +27,14 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
-          <el-button @click="handleReset">重置</el-button>
+          <el-button type="primary" @click="handleSearch">
+            <el-icon><Search /></el-icon>
+            搜索
+          </el-button>
+          <el-button @click="handleReset">
+            <el-icon><Refresh /></el-icon>
+            重置
+          </el-button>
         </el-form-item>
       </el-form>
 
@@ -69,8 +75,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
+            <el-button type="primary" link @click="handleView(row)">查看</el-button>
             <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
             <el-button
               type="success"
@@ -95,16 +102,112 @@
         style="margin-top: 20px; justify-content: flex-end"
       />
     </el-card>
+
+    <el-dialog v-model="detailVisible" title="船员详情" width="550px">
+      <el-descriptions :column="2" border v-if="currentCrew">
+        <el-descriptions-item label="船员编号">{{ currentCrew.crew_number }}</el-descriptions-item>
+        <el-descriptions-item label="姓名">{{ currentCrew.name }}</el-descriptions-item>
+        <el-descriptions-item label="身份证号">{{ currentCrew.id_card || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="联系电话">{{ currentCrew.phone || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="职位">{{ currentCrew.position || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="所属渔船">{{ currentCrew.vessel_name || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="证书编号">{{ currentCrew.certificate_number || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="有效期">
+          {{ currentCrew.certificate_validity ? currentCrew.certificate_validity.split('T')[0] : '-' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="核实状态">
+          <el-tag :type="currentCrew.is_verified ? 'success' : 'warning'" size="small">
+            {{ currentCrew.is_verified ? '已核实' : '未核实' }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="状态">
+          <el-tag :type="currentCrew.status === 'active' ? 'success' : 'danger'" size="small">
+            {{ currentCrew.status === 'active' ? '正常' : '停用' }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="核实人">{{ currentCrew.verified_by || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="核实时间">
+          {{ currentCrew.verified_at ? currentCrew.verified_at.replace('T', ' ') : '-' }}
+        </el-descriptions-item>
+      </el-descriptions>
+    </el-dialog>
+
+    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑船员' : '新增船员'" width="500px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+        <el-form-item label="船员编号" v-if="isEdit">
+          <el-input v-model="form.crew_number" disabled />
+        </el-form-item>
+        <el-form-item label="所属渔船" prop="vessel_id">
+          <el-select v-model="form.vessel_id" placeholder="请选择渔船" filterable style="width: 100%">
+            <el-option
+              v-for="v in vessels"
+              :key="v.id"
+              :label="v.vessel_name"
+              :value="v.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="姓名" prop="name">
+          <el-input v-model="form.name" placeholder="请输入姓名" />
+        </el-form-item>
+        <el-form-item label="身份证号" prop="id_card">
+          <el-input v-model="form.id_card" placeholder="请输入身份证号" maxlength="18" />
+        </el-form-item>
+        <el-form-item label="职位" prop="position">
+          <el-select v-model="form.position" placeholder="请选择职位" style="width: 100%">
+            <el-option label="船长" value="船长" />
+            <el-option label="大副" value="大副" />
+            <el-option label="二副" value="二副" />
+            <el-option label="水手" value="水手" />
+            <el-option label="厨师" value="厨师" />
+            <el-option label="其他" value="其他" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="联系电话">
+          <el-input v-model="form.phone" placeholder="请输入联系电话" maxlength="20" />
+        </el-form-item>
+        <el-form-item label="证书编号">
+          <el-input v-model="form.certificate_number" placeholder="请输入证书编号" />
+        </el-form-item>
+        <el-form-item label="有效期">
+          <el-date-picker
+            v-model="form.certificate_validity"
+            type="date"
+            placeholder="选择日期"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="状态" v-if="isEdit">
+          <el-radio-group v-model="form.status">
+            <el-radio value="active">正常</el-radio>
+            <el-radio value="inactive">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { crewApi } from '@/api'
+import { crewApi, vesselApi } from '@/api'
 
 const loading = ref(false)
 const crews = ref([])
+const vessels = ref([])
+const detailVisible = ref(false)
+const dialogVisible = ref(false)
+const isEdit = ref(false)
+const currentCrew = ref(null)
+const currentEditId = ref(null)
+const formRef = ref(null)
+const submitting = ref(false)
 
 const searchForm = reactive({
   keyword: '',
@@ -116,6 +219,32 @@ const pagination = reactive({
   perPage: 10,
   total: 0
 })
+
+const form = reactive({
+  crew_number: '',
+  vessel_id: null,
+  name: '',
+  id_card: '',
+  position: '',
+  phone: '',
+  certificate_number: '',
+  certificate_validity: '',
+  status: 'active'
+})
+
+const rules = {
+  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+  vessel_id: [{ required: true, message: '请选择所属渔船', trigger: 'change' }]
+}
+
+const loadVessels = async () => {
+  try {
+    const res = await vesselApi.getList({ per_page: 100, status: 'active' })
+    vessels.value = res.data.vessels
+  } catch (error) {
+    console.error('加载渔船列表失败', error)
+  }
+}
 
 const loadCrews = async () => {
   loading.value = true
@@ -149,12 +278,65 @@ const handleReset = () => {
   loadCrews()
 }
 
+const resetForm = () => {
+  form.crew_number = ''
+  form.vessel_id = null
+  form.name = ''
+  form.id_card = ''
+  form.position = ''
+  form.phone = ''
+  form.certificate_number = ''
+  form.certificate_validity = ''
+  form.status = 'active'
+}
+
 const handleAdd = () => {
-  ElMessage.info('请在船员核实页面添加船员')
+  isEdit.value = false
+  resetForm()
+  dialogVisible.value = true
+}
+
+const handleView = (row) => {
+  currentCrew.value = row
+  detailVisible.value = true
 }
 
 const handleEdit = (row) => {
-  ElMessage.info('编辑功能开发中')
+  isEdit.value = true
+  currentEditId.value = row.id
+  form.crew_number = row.crew_number || ''
+  form.vessel_id = row.vessel_id
+  form.name = row.name || ''
+  form.id_card = row.id_card || ''
+  form.position = row.position || ''
+  form.phone = row.phone || ''
+  form.certificate_number = row.certificate_number || ''
+  form.certificate_validity = row.certificate_validity ? row.certificate_validity.split('T')[0] : ''
+  form.status = row.status || 'active'
+  dialogVisible.value = true
+}
+
+const handleSubmit = async () => {
+  if (!formRef.value) return
+  await formRef.value.validate(async (valid) => {
+    if (!valid) return
+    submitting.value = true
+    try {
+      if (isEdit.value && currentEditId.value) {
+        await crewApi.update(currentEditId.value, form)
+        ElMessage.success('船员信息更新成功')
+      } else {
+        await crewApi.create(form)
+        ElMessage.success('船员添加成功')
+      }
+      dialogVisible.value = false
+      loadCrews()
+    } catch (error) {
+      ElMessage.error(error.response?.data?.message || '操作失败')
+    } finally {
+      submitting.value = false
+    }
+  })
 }
 
 const handleVerify = async (row) => {
@@ -175,6 +357,7 @@ const handleVerify = async (row) => {
 }
 
 onMounted(() => {
+  loadVessels()
   loadCrews()
 })
 </script>

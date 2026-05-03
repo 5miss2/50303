@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime, date
 import uuid
-from app import db
+from extensions import db
 from config import Config
 from models import Alert, Vessel, PortReport
 

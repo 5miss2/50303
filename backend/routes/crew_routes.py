@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime
 import uuid
-from app import db
+from extensions import db
 from models import Crew, Vessel
 
 crew_bp = Blueprint('crew', __name__)
@@ -144,6 +144,9 @@ def verify_crew(crew_id):
     crew = Crew.query.get_or_404(crew_id)
     data = request.get_json()
     
+    if crew.is_verified:
+        return jsonify({'message': '该船员信息已经核实过'}), 400
+    
     crew.is_verified = True
     crew.verified_at = datetime.utcnow()
     crew.verified_by = data.get('verified_by', '系统管理员')
@@ -170,18 +173,34 @@ def verify_batch():
     if not crew_ids:
         return jsonify({'message': '请选择要核实的船员'}), 400
     
+    verified_count = 0
+    already_verified_count = 0
+    
     for crew_id in crew_ids:
         crew = Crew.query.get(crew_id)
         if crew:
-            crew.is_verified = True
-            crew.verified_at = datetime.utcnow()
-            crew.verified_by = verified_by
+            if crew.is_verified:
+                already_verified_count += 1
+            else:
+                crew.is_verified = True
+                crew.verified_at = datetime.utcnow()
+                crew.verified_by = verified_by
+                verified_count += 1
     
     db.session.commit()
     
+    if verified_count > 0:
+        message = f'已核实 {verified_count} 名船员信息'
+        if already_verified_count > 0:
+            message += f'（{already_verified_count} 名已核实，跳过）'
+    else:
+        message = '所选船员全部已核实'
+    
     return jsonify({
-        'message': f'已核实 {len(crew_ids)} 名船员信息',
-        'verified_count': len(crew_ids)
+        'message': message,
+        'verified_count': verified_count,
+        'already_verified_count': already_verified_count,
+        'total_requested': len(crew_ids)
     })
 
 @crew_bp.route('/statistics', methods=['GET'])
